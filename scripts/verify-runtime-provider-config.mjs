@@ -82,7 +82,7 @@ test("removed Freepik connections and custom models cannot reenter the runtime c
         const definitions = loader.load("src/providers/definitions.ts");
         const catalog = loader.load("src/server/catalog/runtime.ts");
         assert.equal(definitions.isProviderId("freepik"), false);
-        assert.equal(definitions.PROVIDER_DEFINITIONS.length, 6);
+        assert.equal(definitions.PROVIDER_DEFINITIONS.length, 7);
         assert.deepEqual(Array.from(await store.listProviderConnections()), []);
         assert.equal(await store.getProviderConnection("retired_connection"), undefined);
         assert.equal(await store.selectProviderConnection("freepik"), undefined);
@@ -126,7 +126,9 @@ test("Studio lists only models from providers with enabled credentials", async (
             const first = await store.saveProviderConnection({ providerId, label: "Disabled", secret: "synthetic-hidden-key", enabled: false });
             assert.equal((await store.getConnectedProviderIds()).has(providerId), false);
             const second = await store.saveProviderConnection({ providerId, label: "Active", secret: "synthetic-active-key", enabled: true });
+            const declared = new Set(definitions.getProviderDefinition(providerId).mediaTypes);
             for (const media of ["image", "video"]) {
+                if (!declared.has(media)) continue;
                 const models = await catalog.getRuntimeCapabilityList(media);
                 assert.ok(models.length > 0, `${providerId} has ${media} models`);
                 assert.ok(models.every(model => model.provider === providerId));

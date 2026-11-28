@@ -29,6 +29,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
                 throw error;
             }
         }
+        if (connection.providerId === "fenrir") {
+            // Listing videos is free; it proves the key without spending generation credits.
+            const response = await fetch("https://oni.lio.id/v1/videos?limit=1", { headers: { Accept: "application/json", Authorization: `Bearer ${connection.secret}` }, signal, cache: "no-store" });
+            await response.body?.cancel().catch(() => undefined);
+            signal.throwIfAborted();
+            const status = response.ok ? "healthy" : "unhealthy";
+            await markProviderConnectionHealth(id, status).catch(() => undefined);
+            return applyWorkspaceHeaders(NextResponse.json({ status, status_code: response.status }, { status: response.ok ? 200 : 502 }));
+        }
         if (connection.providerId === "vercel-ai-gateway" || connection.providerId === "google-ai-studio") {
             const gateway = connection.providerId === "vercel-ai-gateway";
             const headers: Record<string, string> = { Accept: "application/json", ...(gateway ? { Authorization: `Bearer ${connection.secret}` } : { "x-goog-api-key": connection.secret }) };

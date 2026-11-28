@@ -81,6 +81,17 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
         discovery: "provider-api",
         envKeys: ["RUNWARE_API_KEY"],
     },
+    {
+        id: "fenrir",
+        docsUrl: "https://fenrir.lio.id/",
+        label: "Fenrir",
+        description: "MiniMax video models through the Fenrir OpenAI-compatible endpoint.",
+        secretKind: "api-key",
+        mediaTypes: ["video"],
+        supportsMultipleConnections: true,
+        discovery: "manual",
+        envKeys: ["FENRIR_API_KEY"],
+    },
 ];
 
 export function getProviderDefinition(id: ProviderId): ProviderDefinition {

@@ -10,6 +10,7 @@ import { TOAPIS_VIDEO_CAPABILITIES } from "@/server/catalog/toapis";
 import { GOOGLE_VIDEO_CAPABILITIES } from "@/server/catalog/google";
 import { GATEWAY_VIDEO_CAPABILITIES } from "@/server/catalog/gateway";
 import { RUNWARE_VIDEO_CAPABILITIES } from "@/server/catalog/runware";
+import { FENRIR_VIDEO_CAPABILITIES } from "@/server/catalog/fenrir";
 
 export const VIDEO_CAPABILITIES: Record<string, ModelCapabilities> = {
     ...EXTERNAL_VIDEO_CAPABILITIES,
@@ -18,11 +19,12 @@ export const VIDEO_CAPABILITIES: Record<string, ModelCapabilities> = {
     ...GATEWAY_VIDEO_CAPABILITIES,
     ...TOAPIS_VIDEO_CAPABILITIES,
     ...RUNWARE_VIDEO_CAPABILITIES,
+    ...FENRIR_VIDEO_CAPABILITIES,
 };
 
 /** Ordered list of group IDs for display */
 export const VIDEO_CAPABILITY_GROUPS = [
-    "Magnific", "Google AI Studio", "Google Vertex AI", "Vercel AI Gateway", "ToAPIs", "Runware",
+    "Magnific", "Google AI Studio", "Google Vertex AI", "Vercel AI Gateway", "ToAPIs", "Runware", "Fenrir",
 ];
 
 /** Get all capabilities for models in a given group */

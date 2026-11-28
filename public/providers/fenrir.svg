@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Fenrir">
+  <rect width="512" height="512" rx="128" fill="#14110d"/>
+  <path d="M112 96l112 96h64l112-96v64l-64 80 64 80v96l-112-96h-64L112 416v-96l64-80-64-80z" fill="#f2c45a"/>
+  <path d="M212 256l44-44 44 44-44 44z" fill="#14110d"/>
+</svg>

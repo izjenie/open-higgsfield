@@ -1013,7 +1013,8 @@
       "vercel-ai-gateway": "Accede a modelos de varios proveedores con una sola clave del gateway.",
       "toapis": "Conecta tu cuenta de ToAPIs para usar modelos de imagen y vídeo.",
       "magnific": "Genera, edita y amplía imágenes con las herramientas creativas de Magnific.",
-      "runware": "Genera imágenes y vídeos con FLUX, Gemini, GPT Image y otros modelos en Runware."
+      "runware": "Genera imágenes y vídeos con FLUX, Gemini, GPT Image y otros modelos en Runware.",
+      "fenrir": "Vídeo con MiniMax H3 a través del endpoint de Fenrir."
     },
     "keyHint": "Usa una clave de tu cuenta del proveedor.",
     "firstTitle": "Empieza con un proveedor que ya uses",
@@ -3869,7 +3870,9 @@
       "text_4ec4c989_6": "Wan2.6",
       "text_57f40113_12": "Wan2.6 Flash",
       "text_4dc4c7f6_6": "Wan2.7",
-      "text_80568cd7_12": "Wan3.0 Prime"
+      "text_80568cd7_12": "Wan3.0 Prime",
+      "text_80e4aa08_19": "MiniMax H3 - Fenrir",
+      "text_e07f11a8_25": "MiniMax H3 Turbo - Fenrir"
     }
   },
   "validation": {

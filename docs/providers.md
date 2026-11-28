@@ -181,3 +181,31 @@ turn the application into an arbitrary proxy.
 ## Runware
 
 Connect one or more Runware keys in Providers or set `RUNWARE_API_KEY`. The integration includes all 191 image and 110 video models with a live callable AIR in the official public index, per-model JSON Schema validation, asynchronous REST generation and durable polling. Key verification and discovery use the official `modelSearch` task. New candidates stay unverified until their contracts are reviewed. See [Runware models and integration](runware-models.md) for supported models, parameter rules, discovery limits and official references.
+
+## Fenrir
+
+```dotenv
+FENRIR_API_KEY=
+```
+
+A fork-only provider for the Fenrir AI endpoint at `https://oni.lio.id/v1`. It is
+text-to-video only and currently exposes `minimax/minimax-h3` and
+`minimax/minimax-h3-turbo`.
+
+- Submission is `POST /v1/videos` with `model`, `prompt`, `seconds`, `fps`, and
+  optionally `aspect_ratio` and `resolution`. Outputs are listed by `GET /v1/videos`,
+  polled through `GET /v1/videos/{id}`, and downloaded from
+  `GET /v1/videos/{id}/content`.
+- The reviewed contract keeps mostly to fields the endpoint itself validates:
+  `seconds` (4–15 seconds), `aspect_ratio`, `fps` (1–24, fixed at 24 here) and
+  `prompt`. Other controls the upstream accepts without validation, such as
+  `aspect_ratio` magnitudes and image/reference inputs, are not exposed until
+  their behavior is confirmed from a completed generation.
+- Task IDs look like `video_gen_…`. An upstream `failed` status becomes a
+  confirmed failure; an HTTP error at submission is definitive, while a lost
+  response after dispatch stays submission-uncertain and is never replayed.
+- Connection verification reads `GET /v1/videos?limit=1`, which does not create a
+  billable job.
+- Fenrir accepts several video jobs in progress per key (observed: two). When that
+  limit is reached, submission returns `429` and the task is paused for retry
+  rather than failed.
