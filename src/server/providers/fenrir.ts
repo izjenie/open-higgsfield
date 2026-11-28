@@ -176,8 +176,8 @@ export class FenrirProvider implements GenerationProvider {
         try {
             // A FormData body must reach fetch untouched: the runtime sets its multipart boundary.
             const payload = body instanceof FormData ? body : body ? JSON.stringify(body) : undefined;
-            if (body instanceof FormData && bytes) {
-                const response = await transport.fetch(bytes.url!, { cache: "no-store", signal: bytes.signal });
+            if (body instanceof FormData && bytes?.url) {
+                const response = await transport.fetch(bytes.url, { cache: "no-store", signal: bytes.signal });
                 const data = await framePart(response, transport);
                 // The studio ratio wins: the frame is cropped to it so the provider cannot adopt the image's own ratio.
                 const fitted = bytes.ratio ? await fitFrame(data, bytes.ratio) : data;

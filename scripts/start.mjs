@@ -42,10 +42,11 @@ if (holders.length) {
   }
 }
 
-// Turbopack's FSEvents watcher fails on this macOS setup; polling avoids it.
+// Turbopack's own FSEvents watcher panics on this macOS setup, and WATCHPACK_POLLING only reaches
+// Watchpack, not Turbopack. `--webpack` pairs with polling, so it is the option that actually avoids it.
 process.env.WATCHPACK_POLLING = "true";
 
-const child = await import("node:child_process").then(({ spawn }) => spawn("npm", ["run", "dev"], { cwd: root, stdio: "inherit", env: process.env }));
+const child = await import("node:child_process").then(({ spawn }) => spawn("npm", ["run", "start:turbo-safe"], { cwd: root, stdio: "inherit", env: process.env }));
 const forward = signal => child.kill(signal);
 process.on("SIGINT", () => forward("SIGINT"));
 process.on("SIGTERM", () => forward("SIGTERM"));

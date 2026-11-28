@@ -94,7 +94,19 @@ export async function uploadToTmpfiles(buffer: Buffer, _filename: string, mimeTy
         return storedObjectUrl(reference, { ...options, providerReference: true });
     }
     const hash = createHash("sha256").update(buffer).digest("hex");
-    return uploadCloudinary(buffer, `open-higgsfield/inputs/${hash}`, mimeType, options);
+    return uploadCloudinaryOnce(`open-higgsfield/inputs/${hash}`, buffer, mimeType, options);
+}
+
+/** The public_id is content addressed, so a retry after a transient failure cannot duplicate the asset. */
+async function uploadCloudinaryOnce(publicId: string, buffer: Buffer, mimeType: string, options: TransferOptions): Promise<string> {
+    const attempts = 2;
+    for (let attempt = 1; ; attempt++) {
+        try { return await uploadCloudinary(buffer, publicId, mimeType, options); }
+        catch (error) {
+            const retryable = error instanceof Error && error.message === "ERR_CLOUDINARY_UPLOAD";
+            if (!retryable || attempt >= attempts || options.signal?.aborted) throw error;
+        }
+    }
 }
 
 function contained(root: string, candidate: string): boolean {

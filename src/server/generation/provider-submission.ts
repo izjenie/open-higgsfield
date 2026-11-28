@@ -57,7 +57,8 @@ export async function executeReservedGeneration(task: TaskRecord, input: SubmitG
         // The reservation remains discoverable even when this recovery write also fails.
         if (!input.signal?.aborted) await updateTask({ ...task, lifecycle_phase: phase, status: "ERROR", freepik_status: "ERROR",
             next_poll_at: null, error_message: code }, { signal: input.signal }).catch(() => undefined);
-        if (!knownRejection || synchronousResult) console.warn("[generation] task requires recovery", { task_id: taskId, provider_id: providerId, code });
+        // The first provider failure must be visible: `recovery_required` alone hides why a billable submit failed.
+        console.warn(`[generation] submit failed: ${code}`, { task_id: taskId, provider_id: providerId, phase });
         return { task_id: taskId, accepted: false, recovery_required: !knownRejection || synchronousResult,
             error: code, httpStatus: knownRejection && !synchronousResult ? 422 : 202 };
     }

@@ -33,6 +33,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "dev:fresh": "node scripts/start.mjs",
+    "start:turbo-safe": "next dev --hostname 127.0.0.1 --webpack",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

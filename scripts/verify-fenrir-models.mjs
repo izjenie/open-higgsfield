@@ -16,7 +16,14 @@ function stubSharp() {
     };
 }
 
-const loader = createModuleLoader({ mocks: { "server-only": {}, sharp: stubSharp } });
+const runtimeMock = { taskWorkerMode: () => "local", localWorkerEnabled: () => false, boundedSignal: (ms, parent) => parent ? AbortSignal.any([AbortSignal.timeout(ms ?? 60_000), parent]) : AbortSignal.timeout(ms ?? 60_000), observationDeadline: (now) => new Date(now + 86_400_000).toISOString(), SUBMISSION_LEASE_MS: 30_000,
+  safeErrorCode: (error, fallback = "ERR_GENERATION_FAILED") => {
+    const object = error;
+    for (const value of [object?.code, object?.message]) if (typeof value === "string" && /^ERR_[A-Z0-9_]{1,100}$/.test(value)) return value;
+    return fallback;
+  } };
+const loader = createModuleLoader({ mocks: { "server-only": {}, sharp: stubSharp, "@/server/tasks/runtime": runtimeMock } });
+const mediaInput = loader.load("src/server/generation/media-input.ts");
 const fenrir = loader.load("src/server/providers/fenrir.ts");
 const catalog = loader.load("src/server/catalog/fenrir.ts");
 const video = loader.load("src/server/catalog/video.ts");
@@ -220,6 +227,71 @@ test("Fenrir offers a multi-image reference slot alongside the single first fram
 test("Fenrir rejects more than nine reference images before submitting", async () => {
     const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
     await assert.rejects(fenrir.buildFenrirSubmission(request({ media: { slots: { reference_images: Array.from({ length: 10 }, () => url) } } })), /ERR_FENRIR_REFERENCE_COUNT/);
+});
+
+test("Fenrir accepts reference images submitted under the video form field the studio sends", async () => {
+    // The video composer sends `file_<slotId>`; readModelMedia(…, "video") must send exactly what the provider reads.
+    const form = new FormData();
+    form.append("model_id", "minimax/minimax-h3");
+    form.append("prompt", "x");
+    form.append("file_reference_images", new File([new Uint8Array([1])], "a.jpg", { type: "image/jpeg" }));
+    const caps = video.VIDEO_CAPABILITIES["minimax/minimax-h3"];
+    const prepared = mediaInput.readModelMedia(form, caps, "video");
+    const slot = prepared.find(entry => entry.id === "reference_images");
+    assert.equal(slot?.values.length, 1, "the reference image must reach the provider");
+});
+
+test("Fenrir receives the reference slot under the id its provider reads", async () => {
+    // A slot the provider does not recognise becomes an unsupported-media rejection after upload.
+    const caps = video.VIDEO_CAPABILITIES["minimax/minimax-h3"];
+    const providerSlotIds = caps.media_slots.map(slot => slot.id);
+    assert.ok(providerSlotIds.includes("reference_images"));
+    const form = new FormData();
+    form.append("file_reference_images", new File([new Uint8Array([1])], "a.jpg", { type: "image/jpeg" }));
+    const prepared = mediaInput.readModelMedia(form, caps, "video");
+    const media = { slots: Object.fromEntries(prepared.filter(entry => entry.values.length).map(entry => [entry.id, entry.values.map(() => "https://res.cloudinary.com/x/a.jpg")])) };
+    const { body } = await fenrir.buildFenrirSubmission({ mediaType: "video", providerModelId: "minimax/minimax-h3", params: { prompt: "x" }, media });
+    assert.deepEqual(JSON.parse(String(body.get("extra_params"))), { task: "ref2va" });
+});
+
+test("A local upload failure is reported as itself, not as an unknown submission", async () => {
+    // preprocessingFailure runs before any provider request, so recovery_required must stay false.
+    const { preprocessingFailure } = loader.load("src/server/generation/input.ts");
+    const signal = new AbortController().signal;
+    for (const [message, status] of [["ERR_CLOUDINARY_UPLOAD", 400], ["ERR_MEDIA_TOO_LARGE", 413]]) {
+        const response = preprocessingFailure(new Error(message), signal);
+        const body = await response.json();
+        assert.equal(body.error, message);
+        assert.equal(body.recovery_required, false, `${message} is a local failure`);
+        assert.equal(response.status, status);
+    }
+});
+
+test("Reference jobs never fetch a first-frame URL", async () => {
+    // Regression: the reference branch read `bytes.url`, which is undefined for ref2va, and fetch(undefined) threw.
+    const calls = [];
+    const fetcher = async (url) => {
+        assert.equal(typeof url === "string" && url.startsWith("https://"), true, `fetch got ${url}`);
+        calls.push(String(url));
+        if (String(url).endsWith(".jpg")) return new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg" } });
+        return Response.json({ id: "video_gen_abc123", object: "video", model: "minimax/minimax-h3", status: "queued" });
+    };
+    const provider = new fenrir.FenrirProvider({ apiKey: "k", fetcher });
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const submission = await provider.submit({ mediaType: "video", providerModelId: "minimax/minimax-h3", signal: new AbortController().signal,
+        params: { prompt: "x", duration: "4", aspect_ratio: "16:9" }, media: { slots: { reference_images: [url] } },
+        connection: { id: "c", providerId: "fenrir", secret: "k", metadata: {} } });
+    assert.equal(submission.status, "CREATED");
+    assert.deepEqual(calls, [url, "https://oni.lio.id/v1/videos"]);
+});
+
+test("Fenrir polling treats a 404 as a definitive loss, not a retry", async () => {
+    // The endpoint deletes finished videos after an hour and answers 404 ("has expired"), so retrying never helps.
+    const provider = new fenrir.FenrirProvider({ apiKey: "k", fetcher: async () => Response.json({ error: { message: "video 'video_gen_abc123' has expired" } }, { status: 404 }) });
+    await assert.rejects(
+        provider.poll({ mediaType: "video", providerModelId: "minimax/minimax-h3", operation: { version: 1, taskId: "video_gen_abc123", model: "minimax/minimax-h3" }, connection: { id: "c", providerId: "fenrir", secret: "k", metadata: {} } }),
+        (error) => error.code === "ERR_FENRIR_HTTP_404" && error.retryable === false,
+    );
 });
 
 test("Fenrir sends the studio's ratio for image jobs too", async () => {

@@ -19,6 +19,7 @@ export function readModelMedia(form: FormData, model: ModelCapabilities, mode: "
         slots.push({ id: "reference_images", label: "Reference images", kind: "image", multiple: true, max_count: 14 });
     }
     return slots.map(slot => {
+        // Accept both composer prefixes: the image composer sends `slot_*`, the video composer `file_*`.
         const files = form.getAll(`${mode === "image" ? "slot" : "file"}_${slot.id}`).filter((v): v is File => v instanceof File && v.size > 0);
         const urls = form.getAll(`url_${slot.id}`).filter((v): v is string => typeof v === "string" && !!v.trim()).map(v => v.trim());
         const values = [...files, ...urls];
