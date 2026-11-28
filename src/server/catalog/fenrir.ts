@@ -54,7 +54,12 @@ function capability(id: FenrirVideoModel, label: string): ModelCapabilities {
         prompt_expansion: false,
         elements: false,
         seed: false,
-        media_slots: [],
+        media_slots: [
+            // The endpoint accepts one `input_reference` file (multipart), so only a first frame is exposed there.
+            { id: "first_frame", label: "First frame", kind: "image", max_count: 1, min_count: 0, multiple: false, required: false },
+            // Character/style references use the documented ref2va mode: up to nine image parts.
+            { id: "reference_images", label: "Reference images", kind: "image", max_count: 9, min_count: 0, multiple: true, required: false },
+        ],
         custom_fields: [],
         sort_key: -100,
     };

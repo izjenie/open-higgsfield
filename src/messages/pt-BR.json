@@ -265,7 +265,7 @@
     "ERR_RUNWARE_HTTP_402": "Sua conta Runware não tem saldo suficiente.",
     "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária.",
     "ERR_ATTACHMENT_LIMIT": "O limite de referências foi atingido. Remova um anexo para adicionar mais.",
-    "ERR_UNSUPPORTED_MEDIA_TYPE": "Este tipo de arquivo não é aceito pelo modelo selecionado. Anexe uma imagem, vídeo ou áudio compatível.",
+    "ERR_UNSUPPORTED_MEDIA_TYPE": "Este modelo não aceita este arquivo. Anexe um arquivo do tipo indicado nas suas vagas de referência.",
     "ERR_INVALID_MODEL_PARAMS": "Algumas configurações de geração são inválidas para este modelo. Revise as configurações e tente novamente.",
     "ERR_GALLERY_CONFLICT": "A galeria mudou durante a edição. Recarregue o histórico e tente novamente.",
     "ERR_GALLERY_INVALID_REQUEST": "Não foi possível salvar esta seleção. Selecione até 1.000 itens atuais e tente novamente.",

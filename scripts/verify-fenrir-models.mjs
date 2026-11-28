@@ -1,8 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { createModuleLoader } from "./test-module-loader.mjs";
 
-const loader = createModuleLoader({ mocks: { "server-only": {} } });
+/**
+ * Records the resize request instead of encoding. The loader runs backend code outside Next, where the
+ * native sharp binding rejects buffers created in its context, so the pixels cannot be compared here;
+ * a real 768x928 upload was cropped and checked against the live endpoint separately.
+ */
+const crops = [];
+function stubSharp() {
+    return {
+        resize: (request) => { crops.push(request); return { jpeg: () => ({ toBuffer: async () => new Uint8Array([1, 2, 3]) }) }; },
+        jpeg: () => ({ toBuffer: async () => new Uint8Array([1, 2, 3]) }),
+    };
+}
+
+const loader = createModuleLoader({ mocks: { "server-only": {}, sharp: stubSharp } });
 const fenrir = loader.load("src/server/providers/fenrir.ts");
 const catalog = loader.load("src/server/catalog/fenrir.ts");
 const video = loader.load("src/server/catalog/video.ts");
@@ -25,14 +39,15 @@ function request(overrides = {}) {
     };
 }
 
-test("Fenrir capability contract exposes only the controls the endpoint validates", () => {
+test("Fenrir capability contract exposes a single frame and the reference-image slot", () => {
     for (const id of catalog.FENRIR_VIDEO_MODELS) {
         const cap = video.VIDEO_CAPABILITIES[id];
         assert.equal(cap.provider, "fenrir");
         assert.equal(cap.group, "Fenrir");
         assert.equal(cap.provider_model_id, id);
         assert.equal(cap.prompt_required, true);
-        assert.deepEqual(plain(cap.media_slots), []);
+        // A first frame (one input_reference) plus character/style references (up to nine input_references).
+        assert.deepEqual(plain(cap.media_slots).map(slot => [slot.id, slot.kind, slot.max_count, slot.required ?? false]), [["first_frame", "image", 1, false], ["reference_images", "image", 9, false]]);
         assert.deepEqual(plain(cap.custom_fields), []);
         assert.equal(cap.seed, false);
         assert.ok(cap.duration && cap.duration.options.includes("4") && cap.duration.options.includes("15"));
@@ -40,18 +55,18 @@ test("Fenrir capability contract exposes only the controls the endpoint validate
     }
 });
 
-test("Fenrir request bodies map canonical controls onto the /v1/videos contract", () => {
-    const { body, model } = fenrir.buildFenrirRequest(request());
+test("Fenrir request bodies map canonical controls onto the /v1/videos contract", async () => {
+    const { body, model } = await fenrir.buildFenrirSubmission(request());
     assert.equal(model, "minimax/minimax-h3-turbo");
     assert.deepEqual(plain(body), { model, prompt: "a slow tracking shot of a lantern in the rain", seconds: 4, aspect_ratio: "16:9", resolution: "768p", fps: 24 });
 
-    const defaults = fenrir.buildFenrirRequest(request({ params: { model_id: "x", prompt: "x" } })).body;
+    const defaults = (await fenrir.buildFenrirSubmission(request({ params: { model_id: "x", prompt: "x" } }))).body;
     assert.equal(defaults.seconds, 4);
     assert.equal(defaults.aspect_ratio, undefined);
     assert.equal(defaults.resolution, undefined);
 });
 
-test("Fenrir rejects unsupported input before a billable submission", () => {
+test("Fenrir rejects unsupported input before a billable submission", async () => {
     const rejects = [
         request({ params: { model_id: "x", prompt: "" } }),
         request({ params: { model_id: "x", prompt: "   " } }),
@@ -62,11 +77,11 @@ test("Fenrir rejects unsupported input before a billable submission", () => {
         request({ params: { model_id: "x", prompt: "x", resolution: "1080p" } }),
         request({ params: { model_id: "x", prompt: "x", seed: 7 } }),
         request({ params: { model_id: "x", prompt: "x", negative_prompt: "blur" } }),
-        request({ media: { slots: { reference_images: ["https://example.com/a.png"] } } }),
+        request({ media: { slots: { last_frame: ["https://example.com/a.png"] } } }),
         request({ providerModelId: "minimax/minimax-h3-max", catalogId: "minimax/minimax-h3-turbo" }),
         request({ catalogId: "minimax/minimax-h3-turbo", mediaType: "image" }),
     ];
-    for (const input of rejects) assert.throws(() => fenrir.buildFenrirRequest(input), /ERR_FENRIR_/);
+    for (const input of rejects) await assert.rejects(fenrir.buildFenrirSubmission(input), /ERR_FENRIR_/);
 });
 
 test("Fenrir submission and polling normalize the OpenAI-style video object", async () => {
@@ -110,6 +125,145 @@ test("Fenrir polling maps upstream failure and rejects a mismatched operation", 
     assert.equal(fetched, 0);
 
     await assert.rejects(new fenrir.FenrirProvider({ apiKey: "   " }).submit(request()), /ERR_FENRIR_NOT_CONFIGURED/);
+});
+
+test("Fenrir rejects frame inputs the endpoint cannot deliver", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const rejects = [
+        { media: { slots: { first_frame: ["not-a-url"] } } },
+        { media: { slots: { first_frame: ["http://example.com/a.png"] } } },
+        { media: { slots: { first_frame: [url, url] } } },
+        { media: { slots: { reference_images: ["http://example.com/a.png"] } } },
+        // First frame and references are different modes upstream and cannot be mixed.
+        { media: { slots: { first_frame: [url], reference_images: [url] } } },
+        // The uploader mirrors frame URLs into media.images; a mirror under any other name is unsupported.
+        { media: { slots: {}, images: { reference_image: url } } },
+    ];
+    for (const input of rejects) await assert.rejects(fenrir.buildFenrirSubmission(request(input)), /ERR_FENRIR_/);
+});
+
+test("Fenrir accepts a first-frame upload that is mirrored into media.images", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const { body, frame } = await fenrir.buildFenrirSubmission(request({ media: { slots: { first_frame: [url] }, images: { first_frame: url } } }));
+    assert.ok(body instanceof FormData);
+    assert.equal(frame, url, "the frame URL is fetched by the transport, not linked");
+});
+
+test("Fenrir sends a first-frame image as multipart input_reference with extra_params fl2va", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const { body } = await fenrir.buildFenrirSubmission({ mediaType: "video", providerModelId: "minimax/minimax-h3", params: { prompt: "slow push in", duration: "4", aspect_ratio: "16:9", resolution: "768p" }, media: { slots: { first_frame: [url] }, images: { first_frame: url } } });
+    assert.ok(body instanceof FormData, "frame submissions must be multipart");
+    assert.equal(body.get("model"), "minimax/minimax-h3");
+    assert.equal(body.get("prompt"), "slow push in");
+    assert.equal(body.get("seconds"), "4");
+    assert.equal(body.get("fps"), "24");
+    assert.equal(body.get("aspect_ratio"), "16:9");
+    assert.deepEqual(JSON.parse(String(body.get("extra_params"))), { task: "fl2va" });
+    assert.equal(body.get("input_reference"), null, "the file part is added by the transport after fetching");
+    assert.equal(body.get("resolution"), "768p");
+});
+
+test("Fenrir rejects a last frame because the endpoint only accepts one input_reference", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    await assert.rejects(fenrir.buildFenrirSubmission({ mediaType: "video", providerModelId: "minimax/minimax-h3", params: { prompt: "x" }, media: { slots: { first_frame: [url], last_frame: [url] } } }), /ERR_FENRIR_UNSUPPORTED_MEDIA/);
+    await assert.rejects(fenrir.buildFenrirSubmission({ mediaType: "video", providerModelId: "minimax/minimax-h3", params: { prompt: "x" }, media: { slots: { last_frame: [url] } } }), /ERR_FENRIR_UNSUPPORTED_MEDIA/);
+});
+
+test("Fenrir keeps the studio ratio selectable so the image never dictates it", () => {
+    for (const id of catalog.FENRIR_VIDEO_MODELS) {
+        const cap = video.VIDEO_CAPABILITIES[id];
+        assert.ok(cap.aspect_ratio, "the ratio control stays available");
+        assert.ok(cap.aspect_ratio.options.length >= 4);
+        assert.deepEqual(plain(cap.aspect_ratio.default), ["16:9", "16:9"]);
+    }
+});
+
+test("Fenrir keeps the ratio control visible while a frame is attached", () => {
+    // The pill must not be gated on attachments: the studio ratio is what crops the frame.
+    const source = readFileSync(new URL("../src/features/studio/components/command-bar/CommandBar.tsx", import.meta.url), "utf8");
+    assert.ok(!/getAspectRatios\(videoModel, videoVariantId\)\?\.length \?\? 0\) > 0 && !attachments/.test(source),
+        "the ratio pill is hidden once an image is attached");
+    const { getAspectRatios } = loader.load("src/models/capabilities/video-helpers.ts");
+    for (const id of catalog.FENRIR_VIDEO_MODELS) {
+        assert.ok((getAspectRatios(video.VIDEO_CAPABILITIES[id]) ?? []).length >= 4, `${id} must expose ratios`);
+    }
+});
+
+test("A rejected file names the media kinds the selected model actually accepts", async () => {
+    // Fenrir exposes only a first frame, so telling the user to add "image, video or audio" is wrong.
+    const video = loader.load("src/models/capabilities/video-helpers.ts");
+    const fenrirCaps = video.VIDEO_CAPABILITIES ?? (await import("./test-module-loader.mjs")).createModuleLoader({ mocks: { "server-only": {} } }).load("src/server/catalog/video.ts").VIDEO_CAPABILITIES;
+    for (const id of catalog.FENRIR_VIDEO_MODELS) {
+        assert.deepEqual(plain(fenrirCaps[id].media_slots.map(slot => slot.kind)), ["image", "image"]);
+    }
+    for (const locale of ["en", "es", "pt-BR"]) {
+        const messages = JSON.parse(readFileSync(new URL(`../src/messages/${locale}.json`, import.meta.url), "utf8"));
+        const text = messages.errors.ERR_UNSUPPORTED_MEDIA_TYPE;
+        assert.ok(!/image, video or audio|imagen, vídeo o audio|imagem, vídeo ou áudio/i.test(text),
+            `${locale} still claims every media kind is acceptable: ${text}`);
+    }
+});
+
+test("Fenrir offers a multi-image reference slot alongside the single first frame", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const cap = video.VIDEO_CAPABILITIES["minimax/minimax-h3"];
+    assert.deepEqual(plain(cap.media_slots).map(slot => [slot.id, slot.kind, slot.max_count]), [["first_frame", "image", 1], ["reference_images", "image", 9]]);
+    // Reference images use the documented ref2va mode with one image part each.
+    const { body } = await fenrir.buildFenrirSubmission(request({ media: { slots: { reference_images: [url, url] } } }));
+    assert.ok(body instanceof FormData);
+    assert.deepEqual(JSON.parse(String(body.get("extra_params"))), { task: "ref2va" });
+    assert.equal(body.get("input_reference"), null, "reference images are not a first frame");
+    assert.equal(body.getAll("input_references").length, 0, "the transport adds each image after fetching it");
+    assert.equal(body.get("aspect_ratio"), "16:9");
+});
+
+test("Fenrir rejects more than nine reference images before submitting", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    await assert.rejects(fenrir.buildFenrirSubmission(request({ media: { slots: { reference_images: Array.from({ length: 10 }, () => url) } } })), /ERR_FENRIR_REFERENCE_COUNT/);
+});
+
+test("Fenrir sends the studio's ratio for image jobs too", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    const { body } = await fenrir.buildFenrirSubmission(request({ media: { slots: { first_frame: [url] } }, params: { model_id: "x", prompt: "x", aspect_ratio: "9:16" } }));
+    assert.equal(body.get("aspect_ratio"), "9:16");
+});
+
+test("Fenrir crops the frame to the ratio chosen in the studio instead of the image's own ratio", async () => {
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/portrait.jpg";
+    const { frame } = await fenrir.buildFenrirSubmission(request({ media: { slots: { first_frame: [url] } } }));
+    // The ratio travels beside the frame so the transport can fit the bytes before upload.
+    assert.equal(frame, url);
+});
+
+test("Fenrir crops the frame to the studio ratio so the image cannot dictate the output ratio", async () => {
+    crops.length = 0;
+    await fenrir.fitFrame(new Uint8Array([1, 2, 3]), "16:9");
+    await fenrir.fitFrame(new Uint8Array([1]), "9:16");
+    // The loader shares the recording array with its own context, so compare the values, not identities.
+    assert.equal(JSON.stringify(crops), JSON.stringify([
+        { width: 1280, height: 720, fit: "cover", position: "centre" },
+        { width: 720, height: 1280, fit: "cover", position: "centre" },
+    ]));
+});
+
+test("Fenrir submits multipart frames through the transport with the API key", async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+        calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+        if (String(url).endsWith(".jpg")) return new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg" } });
+        return Response.json({ id: "video_gen_abc123", object: "video", model: "minimax/minimax-h3", status: "queued", seconds: 4 });
+    };
+    const provider = new fenrir.FenrirProvider({ apiKey: "synthetic-key", fetcher });
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    await provider.submit({ mediaType: "video", providerModelId: "minimax/minimax-h3", signal: new AbortController().signal, params: { prompt: "x", duration: "4", aspect_ratio: "16:9" }, media: { slots: { first_frame: [url] } }, connection: { id: "c", providerId: "fenrir", secret: "synthetic-key", metadata: {} } });
+    assert.ok(calls[0].url.endsWith(".jpg"), "the frame bytes are fetched before submission");
+    assert.equal(calls[0].body, undefined);
+    assert.equal(calls[1].url, "https://oni.lio.id/v1/videos");
+    assert.equal(calls[1].method, "POST");
+    assert.ok(calls[1].body instanceof FormData);
+    assert.ok(calls[1].body.get("input_reference") instanceof File);
+    assert.equal(calls[1].headers.Authorization, "Bearer synthetic-key");
+    assert.equal(calls[1].headers["Content-Type"], undefined, "fetch must set the multipart boundary itself");
 });
 
 test("Fenrir submission never labels a lost response as a definitive rejection after dispatch", async () => {

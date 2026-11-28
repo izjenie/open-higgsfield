@@ -726,7 +726,7 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
                                             onChange={(d) => setVideoSettings((s) => ({ ...s, duration: d }))}
                                         />
                                     )}
-                                    {(getAspectRatios(videoModel, videoVariantId)?.length ?? 0) > 0 && !attachments.some(a => a.kind === "image") && (
+                                    {(getAspectRatios(videoModel, videoVariantId)?.length ?? 0) > 0 && (
                                         <AspectRatioPill
                                             ratios={getAspectRatios(videoModel, videoVariantId)!.map(([label, value]) => [value, label])}
                                             value={videoSettings.aspectRatio}
