@@ -53,8 +53,11 @@ test("Fenrir capability contract exposes a single frame and the reference-image 
         assert.equal(cap.group, "Fenrir");
         assert.equal(cap.provider_model_id, id);
         assert.equal(cap.prompt_required, true);
-        // A first frame (one input_reference) plus character/style references (up to nine input_references).
-        assert.deepEqual(plain(cap.media_slots).map(slot => [slot.id, slot.kind, slot.max_count, slot.required ?? false]), [["first_frame", "image", 1, false], ["reference_images", "image", 9, false]]);
+        // Turbo rejects ref2va, so only the standard model carries the reference slot.
+        const expected = id === "minimax/minimax-h3"
+            ? [["first_frame", "image", 1, false], ["reference_images", "image", 9, false]]
+            : [["first_frame", "image", 1, false]];
+        assert.deepEqual(plain(cap.media_slots).map(slot => [slot.id, slot.kind, slot.max_count, slot.required ?? false]), expected);
         assert.deepEqual(plain(cap.custom_fields), []);
         assert.equal(cap.seed, false);
         assert.ok(cap.duration && cap.duration.options.includes("4") && cap.duration.options.includes("15"));
@@ -201,7 +204,7 @@ test("A rejected file names the media kinds the selected model actually accepts"
     const video = loader.load("src/models/capabilities/video-helpers.ts");
     const fenrirCaps = video.VIDEO_CAPABILITIES ?? (await import("./test-module-loader.mjs")).createModuleLoader({ mocks: { "server-only": {} } }).load("src/server/catalog/video.ts").VIDEO_CAPABILITIES;
     for (const id of catalog.FENRIR_VIDEO_MODELS) {
-        assert.deepEqual(plain(fenrirCaps[id].media_slots.map(slot => slot.kind)), ["image", "image"]);
+        assert.ok(plain(fenrirCaps[id].media_slots.map(slot => slot.kind)).every(kind => kind === "image"));
     }
     for (const locale of ["en", "es", "pt-BR"]) {
         const messages = JSON.parse(readFileSync(new URL(`../src/messages/${locale}.json`, import.meta.url), "utf8"));
@@ -216,7 +219,7 @@ test("Fenrir offers a multi-image reference slot alongside the single first fram
     const cap = video.VIDEO_CAPABILITIES["minimax/minimax-h3"];
     assert.deepEqual(plain(cap.media_slots).map(slot => [slot.id, slot.kind, slot.max_count]), [["first_frame", "image", 1], ["reference_images", "image", 9]]);
     // Reference images use the documented ref2va mode with one image part each.
-    const { body } = await fenrir.buildFenrirSubmission(request({ media: { slots: { reference_images: [url, url] } } }));
+    const { body } = await fenrir.buildFenrirSubmission(request({ providerModelId: "minimax/minimax-h3", media: { slots: { reference_images: [url, url] } } }));
     assert.ok(body instanceof FormData);
     assert.deepEqual(JSON.parse(String(body.get("extra_params"))), { task: "ref2va" });
     assert.equal(body.get("input_reference"), null, "reference images are not a first frame");
@@ -292,6 +295,34 @@ test("Fenrir polling treats a 404 as a definitive loss, not a retry", async () =
         provider.poll({ mediaType: "video", providerModelId: "minimax/minimax-h3", operation: { version: 1, taskId: "video_gen_abc123", model: "minimax/minimax-h3" }, connection: { id: "c", providerId: "fenrir", secret: "k", metadata: {} } }),
         (error) => error.code === "ERR_FENRIR_HTTP_404" && error.retryable === false,
     );
+});
+
+test("Fenrir offers the reference slot only where the endpoint supports ref2va", () => {
+    // Live endpoint: "reference images (task 'ref2va') are not supported by 'minimax/minimax-h3-turbo'".
+    const standard = video.VIDEO_CAPABILITIES["minimax/minimax-h3"];
+    const turbo = video.VIDEO_CAPABILITIES["minimax/minimax-h3-turbo"];
+    assert.ok(plain(standard.media_slots).some(slot => slot.id === "reference_images"), "standard H3 keeps the slot");
+    assert.ok(!plain(turbo.media_slots).some(slot => slot.id === "reference_images"), "turbo must not offer it");
+    // The first frame stays available on both: fl2va is accepted by turbo.
+    for (const cap of [standard, turbo]) assert.ok(plain(cap.media_slots).some(slot => slot.id === "first_frame"));
+});
+
+test("Fenrir explains that turbo rejects reference images", async () => {
+    // A 400 from the provider reached the studio as a generic failure, hiding the fix the user needs.
+    const url = "https://res.cloudinary.com/cv743qwn/image/upload/v1/open-higgsfield/inputs/a.jpg";
+    await assert.rejects(
+        fenrir.buildFenrirSubmission(request({ providerModelId: "minimax/minimax-h3-turbo", params: { model_id: "x", prompt: "x" }, media: { slots: { reference_images: [url] } } })),
+        /ERR_FENRIR_REFERENCE_UNSUPPORTED/,
+    );
+});
+
+test("ERR_FENRIR_REFERENCE_UNSUPPORTED tells the user which model to pick", () => {
+    for (const locale of ["en", "es", "pt-BR"]) {
+        const messages = JSON.parse(readFileSync(new URL(`../src/messages/${locale}.json`, import.meta.url), "utf8"));
+        const text = messages.errors.ERR_FENRIR_REFERENCE_UNSUPPORTED;
+        assert.equal(typeof text, "string", `${locale} lacks the code`);
+        assert.ok(/MiniMax H3|minimax\/minimax-h3/i.test(text), `${locale} must name the model that works: ${text}`);
+    }
 });
 
 test("Fenrir sends the studio's ratio for image jobs too", async () => {

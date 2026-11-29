@@ -92,6 +92,8 @@ export async function buildFenrirSubmission(request: ProviderGenerationRequest):
     if (!prompt || [...prompt].length > FENRIR_MAX_PROMPT) fail("PROMPT");
     const firstFrame = frame(media, "first_frame");
     const references = referenceImages(media);
+    // The endpoint answers 400 "not supported by 'minimax/minimax-h3-turbo'" after the files are uploaded.
+    if (references.length && model !== "minimax/minimax-h3") fail("REFERENCE_UNSUPPORTED");
     // The single input_reference covers the first frame; a last frame has no field on this endpoint.
     if ((media.slots?.last_frame ?? []).length) fail("UNSUPPORTED_MEDIA");
     const incomingMedia = Object.entries(media.slots ?? {}).some(([id, urls]) => !FRAME_SLOTS.has(id) && Array.isArray(urls) && urls.length > 0)

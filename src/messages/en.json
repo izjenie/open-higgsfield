@@ -265,6 +265,7 @@
     "ERR_RUNWARE_HTTP_402": "Your Runware account has insufficient balance.",
     "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission.",
     "ERR_ATTACHMENT_LIMIT": "The reference limit has been reached. Remove an attachment to add more.",
+    "ERR_FENRIR_REFERENCE_UNSUPPORTED": "MiniMax H3 Turbo does not accept reference images. Switch to MiniMax H3, or use a first frame instead.",
     "ERR_UNSUPPORTED_MEDIA_TYPE": "This model does not accept this file. Attach a file of the type its reference slots list.",
     "ERR_INVALID_MODEL_PARAMS": "Some generation settings are invalid for this model. Review the settings and try again.",
     "ERR_GALLERY_CONFLICT": "The gallery changed while you were editing. Reload the history and try again.",
