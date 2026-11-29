@@ -118,3 +118,12 @@ test("MiniMax reports a failed video task with the upstream code", async () => {
     assert.equal(polled.status, "FAILED");
     assert.equal(polled.error, "input_download_failed");
 });
+
+test("MiniMax error codes that users can hit are translated in every locale", () => {
+    for (const locale of ["en", "es", "pt-BR"]) {
+        const messages = JSON.parse(readFileSync(new URL(`../src/messages/${locale}.json`, import.meta.url), "utf8"));
+        for (const code of ["ERR_MINIMAX_HTTP_401", "ERR_MINIMAX_HTTP_400", "ERR_MINIMAX_ROLE_MIXED"]) {
+            assert.ok(typeof messages.errors[code] === "string", `${locale} lacks ${code}`);
+        }
+    }
+});
