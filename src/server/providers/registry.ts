@@ -8,6 +8,7 @@ import { ToapisProvider } from "@/server/providers/toapis";
 import { MagnificProvider } from "@/server/providers/magnific-provider";
 import { RunwareProvider } from "@/server/providers/runware";
 import { FenrirProvider } from "@/server/providers/fenrir";
+import { MinimaxProvider } from "@/server/providers/minimax";
 
 const providers = new Map<ProviderId, GenerationProvider>([
     ["google-ai-studio", new GoogleProvider("google-ai-studio")],
@@ -17,6 +18,7 @@ const providers = new Map<ProviderId, GenerationProvider>([
     ["magnific", new MagnificProvider()],
     ["runware", new RunwareProvider()],
     ["fenrir", new FenrirProvider()],
+    ["minimax", new MinimaxProvider()],
 ]);
 
 export function resolveProvider(caps: ModelCapabilities): {

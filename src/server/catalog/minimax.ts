@@ -8,8 +8,8 @@ import type { ImageModelCapability, ModelCapabilities } from "@/models/capabilit
 
 export const MINIMAX_IMAGE_MODEL = "MiniMax-H3-Image";
 export const MINIMAX_VIDEO_MODEL = "MiniMax-H3";
-export const MINIMAX_IMAGE_ENDPOINT = "https://api.minimax.io/v1/images";
-export const MINIMAX_VIDEO_ORIGIN = "https://api.minimax.io";
+export const MINIMAX_API_ORIGIN = "https://api.minimax.io";
+export const MINIMAX_VIDEO_ORIGIN = MINIMAX_API_ORIGIN;
 export const MINIMAX_VIDEO_CREATE = "/v2/video_generation";
 export const MINIMAX_VIDEO_QUERY = "/v2/query/video_generation";
 export const MINIMAX_MAX_PROMPT = 7000;
@@ -24,6 +24,8 @@ export const MINIMAX_IMAGE_OUTPUT_FORMATS = ["jpeg", "png", "webp"] as const;
 export const MINIMAX_VIDEO_RESOLUTIONS = ["768P", "2K"] as const;
 export const MINIMAX_VIDEO_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"] as const;
 export const MINIMAX_VIDEO_DURATIONS = Array.from({ length: 12 }, (_, index) => index + 4);
+
+export const isMinimaxVideoModel = (id: string): boolean => id === MINIMAX_VIDEO_MODEL;
 
 export const MINIMAX_IMAGE_CAPABILITIES: Record<string, ImageModelCapability> = {
     [MINIMAX_IMAGE_MODEL]: {
