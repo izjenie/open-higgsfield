@@ -82,6 +82,17 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
         envKeys: ["RUNWARE_API_KEY"],
     },
     {
+        id: "minimax",
+        docsUrl: "https://platform.minimax.io/docs/guides/video-generation",
+        label: "MiniMax",
+        description: "MiniMax H3 image and video models through the MiniMax API.",
+        secretKind: "api-key",
+        mediaTypes: ["image", "video"],
+        supportsMultipleConnections: true,
+        discovery: "manual",
+        envKeys: ["MINIMAX_API_KEY"],
+    },
+    {
         id: "fenrir",
         docsUrl: "https://fenrir.lio.id/",
         label: "Fenrir",

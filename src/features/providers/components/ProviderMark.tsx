@@ -10,6 +10,7 @@ const providerLogos = {
     magnific: "/providers/magnific.png",
     runware: "/providers/runware.svg",
     fenrir: "/providers/fenrir.svg",
+    minimax: "/providers/minimax.svg",
 } satisfies Record<ProviderId, string>;
 
 export function ProviderMark({ id, large = false }: { id: string; large?: boolean }) {

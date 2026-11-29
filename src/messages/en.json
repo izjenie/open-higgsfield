@@ -332,6 +332,8 @@
     "loading": "Loading...",
     "mode": "Creation type",
     "fields": {
+        "area": "Area",
+        "count": "Images",
       "seed": "Seed",
       "negative_prompt": "Negative prompt",
       "resolution": "Resolution",
@@ -1558,6 +1560,12 @@
       "text_b7650cc_126": "Leave the size at default to use the model's automatic size or a compatible preset. With frame inputs, use resolution instead."
     },
     "options": {
+        "text_46eb6df5_2": "1K",
+        "text_46f229ba_2": "2K",
+        "text_5ee344f8_2": "4K",
+        "text_bedf9323_4": "JPEG",
+        "text_6835c29c_3": "PNG",
+        "text_d4c45633_4": "WebP",
       "text_340ca71c_1": "1",
       "text_f20ab616_4": "1.5k",
       "text_1beb2a44_2": "10",
@@ -3231,6 +3239,8 @@
       "text_137990a3_9": "1238x1674"
     },
     "models": {
+        "text_b6872b50_26": "MiniMax H3 Image - MiniMax",
+        "text_69bc4f01_20": "MiniMax H3 - MiniMax",
       "text_4ff4cff1_20": "Arrow 2 - AI Gateway",
       "text_a5f61c0c_26": "Arrow 2 Telos - AI Gateway",
       "text_d7e84aa8_43": "Change Camera - Transform image perspective",

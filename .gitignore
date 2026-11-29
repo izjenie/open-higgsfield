@@ -77,3 +77,6 @@ next-env.d.ts
 /.cursor/
 /.github/instructions/
 /.swc
+
+# superpowers plan workspace (scratch)
+/.superpowers/
