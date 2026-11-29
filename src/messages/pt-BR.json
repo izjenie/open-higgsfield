@@ -1032,6 +1032,7 @@
       "toapis": "Conecte sua conta ToAPIs para usar modelos de imagem e vídeo.",
       "magnific": "Gere, edite e amplie imagens com as ferramentas do Magnific.",
       "runware": "Gere imagens e vídeos com FLUX, Gemini, GPT Image e outros modelos na Runware.",
+      "minimax": "Modelos de imagem e vídeo MiniMax H3 com uma chave de API da MiniMax.",
       "fenrir": "Vídeos com MiniMax H3 pelo endpoint da Fenrir."
     },
     "keyHint": "Use uma chave da sua conta no provedor.",

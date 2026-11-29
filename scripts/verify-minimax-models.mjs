@@ -127,3 +127,13 @@ test("MiniMax error codes that users can hit are translated in every locale", ()
         }
     }
 });
+
+test("every provider definition ships a translated description in all locales", () => {
+    const definitions = loader.load("src/providers/definitions.ts");
+    for (const locale of ["en", "es", "pt-BR"]) {
+        const messages = JSON.parse(readFileSync(new URL(`../src/messages/${locale}.json`, import.meta.url), "utf8"));
+        for (const definition of definitions.PROVIDER_DEFINITIONS) {
+            assert.equal(typeof messages.providers.descriptions[definition.id], "string", `${locale}: providers.descriptions.${definition.id} is missing`);
+        }
+    }
+});
