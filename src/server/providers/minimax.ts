@@ -2,8 +2,9 @@ import "server-only";
 
 import type { GenerationProvider, ProviderGenerationRequest, ProviderId, ProviderPollRequest, ProviderPollResult, ProviderSubmission } from "@/providers/types";
 import {
-    MINIMAX_API_ORIGIN, MINIMAX_IMAGE_MODEL, MINIMAX_MAX_IMAGE_REFS, MINIMAX_MAX_PROMPT,
-    MINIMAX_VIDEO_CREATE, MINIMAX_VIDEO_ORIGIN, MINIMAX_VIDEO_QUERY, isMinimaxVideoModel,
+    MINIMAX_API_ORIGIN, MINIMAX_IMAGE_MODEL, MINIMAX_MAX_IMAGE_REFS, MINIMAX_MAX_MIXED_FILES, MINIMAX_MAX_PROMPT,
+    MINIMAX_MAX_REFERENCE_AUDIOS, MINIMAX_MAX_REFERENCE_VIDEOS, MINIMAX_MAX_VIDEO_IMAGES, MINIMAX_VIDEO_CREATE,
+    MINIMAX_VIDEO_DURATIONS, MINIMAX_VIDEO_ORIGIN, MINIMAX_VIDEO_QUERY, isMinimaxVideoModel,
 } from "@/server/catalog/minimax";
 import { createProviderTransport, invalidProviderResponse, providerHttpError, providerObject, ProviderRequestError } from "@/server/providers/request-error";
 
@@ -53,6 +54,53 @@ export function buildMinimaxImageRequest(request: ProviderGenerationRequest): Im
     body.output_format = format;
     body.response_format = "url";
     return { path: `/v1/images/${references.length ? "edits" : "generations"}`, body };
+}
+
+const FRAME_ROLES = new Set(["first_frame", "last_frame"]);
+const REFERENCE_ROLES: Record<string, "reference_image" | "reference_video" | "reference_audio"> = {
+    reference_images: "reference_image", reference_videos: "reference_video", reference_audios: "reference_audio",
+};
+const MAX_REFERENCE = { reference_images: MINIMAX_MAX_VIDEO_IMAGES, reference_videos: MINIMAX_MAX_REFERENCE_VIDEOS, reference_audios: MINIMAX_MAX_REFERENCE_AUDIOS };
+
+/** Video is one `content[]`; frame roles and reference roles are different modes and cannot mix. */
+export function buildMinimaxVideoRequest(request: ProviderGenerationRequest): { body: Json } {
+    if (request.mediaType !== "video") fail("UNSUPPORTED_MEDIA_TYPE");
+    if (!isMinimaxVideoModel(request.providerModelId)) fail("UNSUPPORTED_MODEL");
+    const prompt = request.params.prompt?.trim();
+    if (!prompt || [...prompt].length > MINIMAX_MAX_PROMPT) fail("PROMPT");
+    const duration = Number(request.params.duration ?? MINIMAX_VIDEO_DURATIONS[0]);
+    if (!Number.isSafeInteger(duration) || !MINIMAX_VIDEO_DURATIONS.includes(duration)) fail("DURATION");
+    const slots = request.media.slots ?? {};
+    const frames = [...FRAME_ROLES].flatMap(id => (slots[id] ?? []).map(url => ({ url, role: id })));
+    const references = Object.entries(REFERENCE_ROLES).flatMap(([id, role]) => {
+        const urls = slots[id] ?? [];
+        if (urls.length > MAX_REFERENCE[id as keyof typeof MAX_REFERENCE]) fail("REFERENCE_COUNT");
+        return urls.map(url => ({ url, role }));
+    });
+    if (frames.length && references.length) fail("ROLE_MIXED");
+    if (frames.length > 2) fail("FRAME_COUNT");
+    if (references.length > MINIMAX_MAX_MIXED_FILES) fail("REFERENCE_COUNT");
+    for (const item of [...frames, ...references]) if (!/^https:\/\//.test(item.url)) fail("REFERENCE_URL");
+
+    const content: Json[] = [{ type: "text", text: prompt }];
+    for (const item of frames) content.push({ type: "image_url", image_url: { url: item.url }, role: item.role });
+    for (const item of references) {
+        const type = item.role === "reference_video" ? "video_url" : item.role === "reference_audio" ? "audio_url" : "image_url";
+        content.push({ type, [type]: { url: item.url }, role: item.role });
+    }
+    const fields = request.params.field_values ?? {};
+    const rawRatio = request.params.aspect_ratio as unknown;
+    const requested = Array.isArray(rawRatio) ? String(rawRatio[1] ?? rawRatio[0] ?? "") : typeof rawRatio === "string" ? rawRatio : "";
+    const body: Json = {
+        model: request.providerModelId,
+        content,
+        duration,
+        // Media input makes the provider derive the ratio; asking for a fixed ratio would fight it.
+        ratio: references.length || frames.length ? "adaptive" : requested || "16:9",
+        generate_audio: fields.generate_audio === undefined ? true : fields.generate_audio === true,
+    };
+    if (request.params.resolution) body.resolution = String(request.params.resolution).toUpperCase();
+    return { body };
 }
 
 export class MinimaxProvider implements GenerationProvider {
@@ -109,7 +157,8 @@ export class MinimaxProvider implements GenerationProvider {
 
     private async submitVideo(request: ProviderGenerationRequest): Promise<ProviderSubmission> {
         if (!isMinimaxVideoModel(request.providerModelId)) fail("UNSUPPORTED_MODEL");
-        const response = await this.call(`${MINIMAX_VIDEO_ORIGIN}${MINIMAX_VIDEO_CREATE}`, "submit", request.signal, request.connection?.secret, {});
+        const { body } = buildMinimaxVideoRequest(request);
+        const response = await this.call(`${MINIMAX_VIDEO_ORIGIN}${MINIMAX_VIDEO_CREATE}`, "submit", request.signal, request.connection?.secret, body);
         if (typeof response.task_id !== "string" || !TASK_ID.test(response.task_id)) throw invalidProviderResponse("MINIMAX", "submit");
         return { status: "CREATED", operation: { version: 1, taskId: response.task_id }, providerTaskId: response.task_id };
     }

@@ -69,3 +69,52 @@ test("MiniMax reports a partial image batch as a failure instead of a success", 
     const provider = new minimax.MinimaxProvider({ apiKey: "k", fetcher });
     await assert.rejects(provider.submit({ mediaType: "image", providerModelId: "MiniMax-H3-Image", params: { prompt: "x" }, media: { slots: {} }, connection: { id: "c", providerId: "minimax", secret: "k", metadata: {} } }), /ERR_MINIMAX_PARTIAL_RESULT/);
 });
+
+const videoRequest = (overrides = {}) => ({
+    mediaType: "video", providerModelId: "MiniMax-H3",
+    params: { prompt: "a lantern", duration: "4", resolution: "768P", aspect_ratio: "16:9", field_values: { generate_audio: true } },
+    media: { slots: {} }, ...overrides,
+});
+
+test("MiniMax builds text, frame and reference video bodies with the right roles", () => {
+    const text = minimax.buildMinimaxVideoRequest(videoRequest()).body;
+    assert.deepEqual(plain(text.content), [{ type: "text", text: "a lantern" }]);
+    assert.equal(text.duration, 4);
+    assert.equal(text.ratio, "16:9");
+
+    const frames = minimax.buildMinimaxVideoRequest(videoRequest({ media: { slots: { first_frame: ["https://e.com/a.jpg"], last_frame: ["https://e.com/b.jpg"] } } })).body;
+    assert.deepEqual(plain(frames.content.map(item => item.role ?? "text")), ["text", "first_frame", "last_frame"]);
+
+    const refs = minimax.buildMinimaxVideoRequest(videoRequest({ media: { slots: { reference_images: ["https://e.com/a.jpg"], reference_videos: ["https://e.com/v.mp4"], reference_audios: ["https://e.com/a.mp3"] } } })).body;
+    assert.deepEqual(plain(refs.content.map(item => item.role ?? "text")), ["text", "reference_image", "reference_video", "reference_audio"]);
+    assert.equal(refs.ratio, "adaptive", "media input forces the adaptive ratio");
+});
+
+test("MiniMax refuses to mix frame and reference roles before submitting", () => {
+    assert.throws(() => minimax.buildMinimaxVideoRequest(videoRequest({ media: { slots: { first_frame: ["https://e.com/a.jpg"], reference_videos: ["https://e.com/v.mp4"] } } })), /ERR_MINIMAX_ROLE_MIXED/);
+});
+
+test("MiniMax enforces the documented video counts before any paid submit", () => {
+    const ten = Array.from({ length: 10 }, () => "https://e.com/a.jpg");
+    assert.throws(() => minimax.buildMinimaxVideoRequest(videoRequest({ media: { slots: { reference_images: ten } } })), /ERR_MINIMAX_REFERENCE_COUNT/);
+    assert.throws(() => minimax.buildMinimaxVideoRequest(videoRequest({ params: { prompt: "x", duration: "3" } })), /ERR_MINIMAX_DURATION/);
+    assert.throws(() => minimax.buildMinimaxVideoRequest(videoRequest({ params: { prompt: "x".repeat(7001) } })), /ERR_MINIMAX_PROMPT/);
+});
+
+test("MiniMax maps poll statuses and downloads the finished clip", async () => {
+    const fetcher = async (url) => String(url).endsWith(".mp4")
+        ? new Response(new Uint8Array([0, 0, 0, 24]), { headers: { "content-type": "video/mp4" } })
+        : Response.json({ task: { id: "t1", status: "succeeded", content: { url: "https://cdn.example.com/out.mp4" } } });
+    const provider = new minimax.MinimaxProvider({ apiKey: "k", fetcher });
+    const polled = await provider.poll({ mediaType: "video", providerModelId: "MiniMax-H3", operation: { version: 1, taskId: "t1" }, connection: { id: "c", providerId: "minimax", secret: "k", metadata: {} } });
+    assert.equal(polled.status, "COMPLETED");
+    assert.equal(polled.assets[0].data.byteLength, 4);
+});
+
+test("MiniMax reports a failed video task with the upstream code", async () => {
+    const fetcher = async () => Response.json({ task: { id: "t1", status: "failed", error: { code: "input_download_failed", message: "404" } } });
+    const provider = new minimax.MinimaxProvider({ apiKey: "k", fetcher });
+    const polled = await provider.poll({ mediaType: "video", providerModelId: "MiniMax-H3", operation: { version: 1, taskId: "t1" }, connection: { id: "c", providerId: "minimax", secret: "k", metadata: {} } });
+    assert.equal(polled.status, "FAILED");
+    assert.equal(polled.error, "input_download_failed");
+});
